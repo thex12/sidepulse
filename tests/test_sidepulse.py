@@ -6436,15 +6436,59 @@ class AgentMonitorTests(unittest.TestCase):
 
             loaded = load_settings(settings_path)
 
-            self.assertEqual(loaded.sleep_prevention_policy, SLEEP_PREVENTION_AGENTS)
+            self.assertEqual(loaded.sleep_prevention_policy, SLEEP_PREVENTION_NEVER)
             self.assertEqual(loaded.sleep_prevention_min_battery_percent, 20)
             self.assertEqual(loaded.history_timeframe_seconds, DEFAULT_HISTORY_TIMEFRAME_SECONDS)
             self.assertFalse(loaded.closed_lid_system_override_enabled)
+            self.assertFalse(loaded.automatic_update_checks)
             self.assertFalse(loaded.setup_screen_completed)
             self.assertEqual(
                 loaded.lid_animation(LID_ANIMATION_CLOSED),
                 default_lid_animation(LID_ANIMATION_CLOSED),
             )
+
+    def test_automatic_update_checks_are_opt_in_and_persist(self) -> None:
+        self.assertFalse(AgentMonitorSettings().automatic_update_checks)
+        with tempfile.TemporaryDirectory() as tmp:
+            settings_path = Path(tmp) / "settings.json"
+            save_settings(AgentMonitorSettings(automatic_update_checks=True), settings_path)
+            self.assertTrue(json.loads(settings_path.read_text())["automatic_update_checks"])
+            self.assertTrue(load_settings(settings_path).automatic_update_checks)
+
+    def test_claude_installer_discards_the_raw_log_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "settings.json"
+            unrelated = "lint --quiet 2>/dev/null"
+            config.write_text(json.dumps({"hooks": {"Stop": [
+                {"matcher": "*", "hooks": [{"type": "command", "command": unrelated}]},
+            ]}}))
+
+            for _ in range(2):  # Reinstalling must neither duplicate ours nor drop theirs.
+                result = install_claude_hooks(config_path=config, python_executable="python3")
+
+            self.assertEqual(result.log_path, Path(os.devnull))
+            commands = [
+                command_text(hook["command"])
+                for entry in json.loads(config.read_text())["hooks"]["Stop"]
+                for hook in entry["hooks"]
+            ]
+            self.assertEqual(commands.count(unrelated), 1)
+            ours = [command for command in commands if "hook_entry.py" in command]
+            self.assertEqual(len(ours), 1)
+            self.assertIn(f"--log {os.devnull}", ours[0])
+
+            uninstall_claude_hooks(config_path=config)
+            remaining = json.loads(config.read_text())["hooks"]["Stop"]
+            self.assertEqual([hook["command"] for entry in remaining for hook in entry["hooks"]], [unrelated])
+
+    def test_claude_installer_keeps_an_explicitly_chosen_raw_log(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "claude.jsonl"
+            result = install_claude_hooks(
+                log_path=log, config_path=Path(tmp) / "settings.json", python_executable="python3",
+            )
+            self.assertEqual(result.log_path, log)
+            self.assertTrue(log.exists())
 
     def test_settings_remember_device_preserves_existing_display_choice(self) -> None:
         settings = AgentMonitorSettings().with_device_display(

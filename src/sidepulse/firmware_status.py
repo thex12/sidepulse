@@ -24,6 +24,9 @@ class FirmwareStatus:
             return False
 
 
+CHECKS_DISABLED_MESSAGE = "Automatic firmware checks are off. Run `sidepulse firmware` to check."
+
+
 class FirmwareStatusReader:
     """Read devices afresh; cache successful release checks for six hours."""
 
@@ -33,7 +36,7 @@ class FirmwareStatusReader:
         self.retry_at = 0.0
         self.products: set[str] = set()
 
-    def read(self, roots: tuple[Path, ...]) -> dict[Path, FirmwareStatus]:
+    def read(self, roots: tuple[Path, ...], *, check_latest: bool = True) -> dict[Path, FirmwareStatus]:
         result = {}
         for root in roots:
             try:
@@ -41,6 +44,12 @@ class FirmwareStatusReader:
             except (firmware.FirmwareError, OSError) as exc:
                 result[root] = FirmwareStatus(error=str(exc))
         products = {status.device.product for status in result.values() if status.device}
+        if not check_latest:
+            # Device versions are read locally; nothing is fetched from GitHub.
+            return {
+                root: FirmwareStatus(device=status.device, error=status.error or CHECKS_DISABLED_MESSAGE)
+                for root, status in result.items()
+            }
         if products and (not products <= self.products or time.monotonic() >= self.retry_at):
             try:
                 self.latest = firmware.latest_versions(products)

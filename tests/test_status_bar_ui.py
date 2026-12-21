@@ -509,6 +509,14 @@ class FirmwareMenuTests(StatusBarTestCase):
         self.assertEqual(items["Firmware update check unavailable"].toolTip(), "offline")
         self.assertNotIn("Firmware up to date", items)
 
+    def test_disabled_checks_are_labelled_as_off_rather_than_failed(self):
+        message = sb.FIRMWARE_CHECKS_DISABLED_MESSAGE
+        menu = self.menu(FirmwareStatus(self.firmware_device, error=message))
+        items = {item.title(): item for item in walk_menu(menu)}
+        self.assertIn("Firmware 1.1.0", items)
+        self.assertEqual(items["Firmware update check off"].toolTip(), message)
+        self.assertNotIn("Firmware update check unavailable", items)
+
     def test_disconnected_and_virtual_devices_have_no_firmware_actions(self):
         for device in (make_device(connected=False), make_device(device_id=sb.VIRTUAL_DEVICE_ID)):
             titles = [item.title() for item in walk_menu(self.menu(device=device))]

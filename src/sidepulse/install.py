@@ -38,6 +38,7 @@ from .providers import (
     default_cursor_hook_config_path,
     default_grok_hook_config_path,
     default_junie_hook_config_path,
+    default_log_path,
     default_opencode_plugin_path,
     detect_log_path,
     opencode_plugin_is_managed,
@@ -133,7 +134,12 @@ def install_claude_hooks(
     python_executable: str | None = None,
 ) -> InstallResult:
     config = config_path or Path.home() / ".claude" / "settings.json"
-    target_log = (log_path or detect_log_path("claude")).expanduser()
+    # Entries written by earlier versions are recognised by this path.
+    previous_log = (log_path or detect_log_path("claude")).expanduser()
+    # Claude Code hook payloads carry full prompts, tool inputs and tool outputs, and
+    # nothing reads the raw log back: status reaches the daemon over its socket. Keep
+    # the raw log only when the caller chose a location for it.
+    target_log = previous_log if _explicit_log_path("claude", log_path) else Path(os.devnull)
 
     if config.exists():
         data = json.loads(config.read_text())
@@ -148,7 +154,7 @@ def install_claude_hooks(
         entries = hooks.get(event_name, [])
         if not isinstance(entries, list):
             entries = []
-        cleaned = remove_claude_hooks_for_log(entries, target_log)
+        cleaned = remove_claude_hooks_for_log(entries, previous_log)
         cleaned.append({"matcher": "*", "hooks": [{"type": "command", "command": command}]})
         hooks[event_name] = cleaned
 
@@ -158,8 +164,9 @@ def install_claude_hooks(
         config.parent.mkdir(parents=True, exist_ok=True)
         backup = backup_file(config)
         config.write_text(json.dumps(data, indent=2, sort_keys=False) + "\n")
-        target_log.parent.mkdir(parents=True, exist_ok=True)
-        target_log.touch(exist_ok=True)
+        if target_log != Path(os.devnull):
+            target_log.parent.mkdir(parents=True, exist_ok=True)
+            target_log.touch(exist_ok=True)
 
     return InstallResult("claude", config, target_log, changed, backup, dry_run)
 
@@ -317,6 +324,14 @@ def uninstall_codex_hooks(
         config.write_text(new_text)
 
     return InstallResult("codex", config, target_log, changed, backup, dry_run)
+
+
+def _explicit_log_path(provider: str, log_path: Path | None) -> bool:
+    """True when the caller picked a raw-log location other than the default one."""
+    if log_path is None:
+        return False
+    chosen = log_path.expanduser()
+    return chosen not in (default_log_path(provider), detect_log_path(provider))
 
 
 def uninstall_claude_hooks(
@@ -1017,7 +1032,8 @@ def remove_claude_hooks_for_log(entries: list[Any], log_path: Path) -> list[dict
 
 
 def remove_json_command_hooks_for_log(entries: list[Any], log_path: Path) -> list[dict[str, Any]]:
-    target = str(log_path)
+    # os.devnull appears in unrelated hooks ("... 2>/dev/null"), so it never identifies ours.
+    target = "" if log_path == Path(os.devnull) else str(log_path)
     cleaned_entries: list[dict[str, Any]] = []
     for entry in entries:
         if not isinstance(entry, dict):
@@ -1030,7 +1046,7 @@ def remove_json_command_hooks_for_log(entries: list[Any], log_path: Path) -> lis
             if not isinstance(hook, dict):
                 continue
             command = hook.get("command", "")
-            if target in command or "sidepulse hook-log" in command or "hook_entry.py" in observer_script(command):
+            if (target and target in command) or "sidepulse hook-log" in command or "hook_entry.py" in observer_script(command):
                 continue
             cleaned_hooks.append(hook)
         if cleaned_hooks:

@@ -134,6 +134,28 @@ def test_unreadable_sleep_helper_is_unavailable_instead_of_failing_startup():
     assert sleep_helper_installed(path) is False
 
 
+def test_app_update_check_only_runs_while_the_setting_is_on(background):
+    runtime = background.service.runtime
+    with patch('sidepulse.update.DailyUpdateCheck') as checker:
+        background.tick(100)
+        checker.assert_not_called()
+        assert runtime.app_updates is None
+        assert runtime.view['app_update'] == {'status': 'disabled'}
+
+        checker.return_value.state = {'status': 'current'}
+        background.settings.return_value = AgentMonitorSettings(
+            sleep_prevention_policy=SLEEP_PREVENTION_NEVER, automatic_update_checks=True)
+        background.tick(101)
+        background.tick(102)
+        checker.assert_called_once_with()
+        assert checker.return_value.check_if_due.call_count == 2
+        assert runtime.view['app_update'] == {'status': 'current'}
+
+        background.settings.return_value = AgentMonitorSettings(sleep_prevention_policy=SLEEP_PREVENTION_NEVER)
+        background.tick(103)
+        assert runtime.app_updates is None
+
+
 def test_device_discovery_only_runs_at_start_and_connection_changes(background):
     import threading
     b = background
