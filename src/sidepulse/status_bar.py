@@ -109,7 +109,10 @@ from .device_writer import (
     target_from_device_path,
     validate_led_text,
 )
-from .firmware_status import FirmwareStatus, FirmwareStatusReader, install_update
+from .firmware_status import (
+    CHECKS_DISABLED_MESSAGE as FIRMWARE_CHECKS_DISABLED_MESSAGE,
+    FirmwareStatus, FirmwareStatusReader, install_update,
+)
 from .update import BuildInfo, GITHUB_MAIN_URL
 from .ipc import UICommandServer
 from .program_transport import daemon_command, write_daemon_program as write_led_program
@@ -687,7 +690,9 @@ class StatusBarController(NSObject):
 
     def read_firmware_worker(self, roots) -> None:
         try:
-            statuses = self.firmware_reader.read(roots)
+            statuses = self.firmware_reader.read(
+                roots, check_latest=load_settings().automatic_update_checks,
+            )
         except Exception as exc:
             statuses = {root: FirmwareStatus(error=str(exc)) for root in roots}
         self.performSelectorOnMainThread_withObject_waitUntilDone_(
@@ -1580,7 +1585,8 @@ class StatusBarController(NSObject):
         )
         self.set_setup_checkbox("launch", True, enabled=not launch_installed)
         self.set_setup_checkbox("eject_guard", True, enabled=not eject_installed)
-        self.set_setup_checkbox("sleep_helper", True, enabled=not sleep_installed)
+        # Opt-in: installing it adds a passwordless sudoers rule for `pmset disablesleep`.
+        self.set_setup_checkbox("sleep_helper", False, enabled=not sleep_installed)
         herdr_available = bool(herdr_executable_path())
         herdr = detect_herdr_config()
         set_field_value(self.setup_fields.get("herdr_status"), hook_status_text(herdr))
@@ -3296,7 +3302,8 @@ def add_app_info(menu, target):
     status = getattr(getattr(target, 'monitor', None), 'runtime', {}).get('app_update', {}).get('status', 'not_checked')
     labels = {'current': 'Up to date with GitHub main', 'available': 'Update available from GitHub main…',
               'checking': 'Checking GitHub main…', 'unavailable': 'Could not check GitHub main',
-              'not_checked': 'GitHub main check pending'}
+              'not_checked': 'GitHub main check pending',
+              'disabled': 'Automatic update check is off'}
     if status == 'available':
         details += ' · Update available'
     title = 'SidePulse  ' + details
@@ -3399,7 +3406,10 @@ def build_device_menu_item(device: StatusBarDevice, target: StatusBarController)
                 entry.setToolTip_(message[1])
                 submenu.addItem_(entry)
             elif status is not None and status.error:
-                entry = disabled_menu_item("Firmware update check unavailable")
+                entry = disabled_menu_item(
+                    "Firmware update check off" if status.error == FIRMWARE_CHECKS_DISABLED_MESSAGE
+                    else "Firmware update check unavailable"
+                )
                 entry.setToolTip_(status.error)
                 submenu.addItem_(entry)
             elif status is not None and status.outdated:

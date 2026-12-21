@@ -43,6 +43,18 @@ def test_reader_caches_releases_but_rereads_device_version():
         latest.assert_called_once_with({"pro"})
 
 
+def test_reader_reads_the_device_without_contacting_github_when_checks_are_off():
+    from sidepulse.firmware_status import CHECKS_DISABLED_MESSAGE
+    with patch.object(firmware, "read_device", return_value=DEVICE), patch.object(
+        firmware, "latest_versions",
+    ) as latest:
+        status = FirmwareStatusReader().read((ROOT,), check_latest=False)[ROOT]
+    latest.assert_not_called()
+    assert status.device == DEVICE
+    assert status.latest is None and not status.outdated
+    assert status.error == CHECKS_DISABLED_MESSAGE
+
+
 def test_reader_keeps_installed_version_offline_and_retries_after_backoff():
     reader = FirmwareStatusReader()
     with patch.object(firmware, "read_device", return_value=DEVICE), patch.object(

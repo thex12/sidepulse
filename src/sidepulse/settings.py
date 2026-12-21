@@ -377,7 +377,7 @@ class AgentMonitorSettings:
     claude_transcripts_enabled: bool = False
     led_display: str = LED_DISPLAY_AGENT
     devices: tuple[DeviceDisplaySetting, ...] = ()
-    sleep_prevention_policy: str = SLEEP_PREVENTION_AGENTS
+    sleep_prevention_policy: str = SLEEP_PREVENTION_NEVER
     virtual_status_device_enabled: bool = False
     closed_lid_system_override_enabled: bool = False
     lid_closed_animation: LedAnimationSetting = field(
@@ -401,6 +401,9 @@ class AgentMonitorSettings:
     session_timeout_seconds: float = DEFAULT_SESSION_TIMEOUT_SECONDS
     hide_sessions_on_exit: bool = False
     t3code_enabled: bool = False
+    # Off by default: neither the app nor the firmware version check contacts
+    # GitHub unless the user opts in. `sidepulse firmware` still checks on demand.
+    automatic_update_checks: bool = False
     sleep_prevention_min_battery_percent: float = DEFAULT_SLEEP_PREVENTION_MIN_BATTERY_PERCENT
     history_timeframe_seconds: float = DEFAULT_HISTORY_TIMEFRAME_SECONDS
     setup_screen_completed: bool = False
@@ -886,6 +889,7 @@ class AgentMonitorSettings:
             "dark_hours": {**asdict(self.dark_hours), "weekdays": list(self.dark_hours.weekdays)},
             "antigravity_access_explained": self.antigravity_access_explained,
             "t3code_enabled": self.t3code_enabled,
+            "automatic_update_checks": self.automatic_update_checks,
             "phone_session_sync": dict(sorted(self.phone_session_sync.items())),
             "devices": [device.to_dict() for device in self.devices],
             "sleep_prevention_policy": self.sleep_prevention_policy,
@@ -1089,6 +1093,7 @@ def load_settings(path: Path | None = None) -> AgentMonitorSettings:
         session_timeout_seconds=session_timeout,
         hide_sessions_on_exit=_bool_setting(agent_list.get("hide_sessions_on_exit"), False),
         t3code_enabled=_bool_setting(data.get("t3code_enabled"), False),
+        automatic_update_checks=_bool_setting(data.get("automatic_update_checks"), False),
         sleep_prevention_min_battery_percent=normalize_percent_setting(
             sleep_prevention.get(
                 "min_battery_percent",
@@ -1428,7 +1433,7 @@ def _string_setting(value: object) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _sleep_prevention_policy(value: object, default: str = SLEEP_PREVENTION_AGENTS) -> str:
+def _sleep_prevention_policy(value: object, default: str = SLEEP_PREVENTION_NEVER) -> str:
     if isinstance(value, str) and value in SLEEP_PREVENTION_CHOICES:
         return value
     return default
@@ -1453,7 +1458,7 @@ def _sleep_prevention_policy_from_settings(data: dict[str, Any]) -> str:
         return SLEEP_PREVENTION_AGENTS
     if SLEEP_PREVENTION_NEVER in legacy_policies:
         return SLEEP_PREVENTION_NEVER
-    return SLEEP_PREVENTION_AGENTS
+    return SLEEP_PREVENTION_NEVER
 
 
 def _device_display_settings(value: object, default_display: str) -> tuple[DeviceDisplaySetting, ...]:
